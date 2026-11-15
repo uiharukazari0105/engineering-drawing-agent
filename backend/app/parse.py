@@ -95,7 +95,7 @@ def _overall(fields: list[ParsedField], pending: list[str]) -> AutoMode:
 
 def parse_blueprint(bp: dict[str, Any], preference: str = "auto") -> ParseResult:
     """由结构化蓝图构建 Spec，并标注每项证据的自动化档位。"""
-    spec = Spec()
+    spec = Spec(kind=bp.get("kind", "plate"))
     fields: list[ParsedField] = []
     pending: list[str] = []
 
@@ -132,6 +132,7 @@ def parse_blueprint(bp: dict[str, Any], preference: str = "auto") -> ParseResult
             severity=_SEV.get(item.get("severity", "high"), Severity.HIGH),
             layer=_LAYER.get(item.get("layer", "geometric"), IssueLayer.GEOMETRIC),
             fixable=item.get("fixable", True),
+            source=item.get("source", "template:plate_v1"),
             description=item.get("description", ""),
         ))
 

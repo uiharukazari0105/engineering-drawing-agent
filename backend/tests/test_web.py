@@ -19,6 +19,8 @@ SRC_FILES = [
     "src/components/workbench/AppMenuBar.vue",
     "src/components/workbench/ProjectExplorer.vue",
     "src/components/workbench/DocumentTabs.vue",
+    "src/components/workbench/DeleteConfirmDialog.vue",
+    "src/components/workbench/PresetLibraryDialog.vue",
     "src/components/workbench/WorkDock.vue",
     "src/components/model/ModelViewer.vue",
     "src/components/panels/ParameterInspector.vue",

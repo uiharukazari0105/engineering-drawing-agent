@@ -12,6 +12,8 @@ from app.api import (
 )
 from app.evidence import build_evidence, verify_evidence
 from app.llm import explain_run, llm_available
+from app.models import AutoMode
+from app.state import run_repair_loop
 
 
 def _tid() -> str:
@@ -21,6 +23,40 @@ def _tid() -> str:
 def test_llm_unavailable_degrades_to_deterministic(monkeypatch):
     monkeypatch.delenv("LLM_BASE_URL", raising=False)
     assert llm_available() is False
+
+
+def test_repair_uses_validated_llm_candidate(monkeypatch):
+    import app.state as repair_state
+    from app.demo import build_plate_spec
+
+    monkeypatch.setattr(repair_state, "llm_available", lambda _config=None: True)
+
+    def candidate(_context, **_kwargs):
+        return [
+            {
+                "issue_id": "issue::c_h4_inside",
+                "confidence": 0.92,
+                "reason": "按图纸尺寸链恢复右上孔位置",
+                "changes": [{"param": "hole.x4", "new": 105.0}],
+            }
+        ]
+
+    monkeypatch.setattr(repair_state, "propose_repair_candidates", candidate)
+    spec = build_plate_spec(with_defect=True)
+    result = run_repair_loop(
+        spec,
+        budget=3,
+        mode=AutoMode.A0,
+        llm_config={
+            "base_url": "https://example.invalid/v1",
+            "api_key": "test",
+            "model": "test-model",
+        },
+    )
+
+    assert result["llm_plan"]["attempted"] is True
+    assert result["llm_plan"]["candidate_count"] >= 1
+    assert any(item["source"] == "llm-candidate" for item in result["fixes"])
     result = {
         "issues": [{"constraint_id": "c_h4_inside"}],
         "fixes": [{"fix_id": "fix1", "changes": [{"param": "hole.x4", "old": 115.0, "new": 105.0}]}],

@@ -39,10 +39,16 @@ def init_db(db: str = DEFAULT_DB) -> None:
         conn.commit()
 
 
-def _payload(result: dict[str, Any], spec: Spec | None) -> str:
+def _payload(
+    result: dict[str, Any],
+    spec: Spec | None,
+    extra: dict[str, Any] | None = None,
+) -> str:
     data: dict[str, Any] = dict(result)
     if spec is not None:
         data["spec"] = spec.to_dict()
+    if extra:
+        data.update(extra)
     return json.dumps(data, ensure_ascii=False)
 
 
@@ -52,15 +58,28 @@ def save_task(
     spec: Spec | None = None,
     state: str = "DONE",
     db: str = DEFAULT_DB,
+    extra: dict[str, Any] | None = None,
 ) -> None:
     init_db(db)
     now = time.time()
     with closing(_connect(db)) as conn:
+        persisted_extra = dict(extra or {})
+        existing = conn.execute(
+            "SELECT payload FROM tasks WHERE id = ?",
+            (task_id,),
+        ).fetchone()
+        if existing and "editor_model" not in persisted_extra:
+            try:
+                previous = json.loads(existing[0])
+            except (TypeError, ValueError):
+                previous = {}
+            if previous.get("editor_model"):
+                persisted_extra["editor_model"] = previous["editor_model"]
         conn.execute(
             "INSERT INTO tasks(id, created_at, updated_at, state, payload) VALUES(?,?,?,?,?) "
             "ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at, "
             "state=excluded.state, payload=excluded.payload",
-            (task_id, now, now, state, _payload(result, spec)),
+            (task_id, now, now, state, _payload(result, spec, persisted_extra)),
         )
         conn.commit()
 

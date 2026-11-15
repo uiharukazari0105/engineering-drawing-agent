@@ -22,6 +22,7 @@ _REQUIRED_PARAMS = {
     "max_value": 1,
     "max_value_ratio": 2,
     "hole_inside": 4,
+    "hole_inside_circle": 3,
     "spacing_min": 4,
     "geom_valid": 0,
 }
@@ -38,6 +39,7 @@ def _hole_diameter(spec: Spec) -> float:
 
 
 def _make_issue(c: Constraint, spec: Spec, evidence: list[str], hint: dict | None = None) -> Issue:
+    evidence = [f"规则来源: {c.source}", *evidence]
     return Issue(
         id=f"issue::{c.id}",
         code=c.kind,
@@ -115,6 +117,27 @@ def check_constraint(spec: Spec, c: Constraint) -> Issue | None:
                  f"（边距基准 {base_m:.4g}，孔径 {d:.4g}）"],
                 {"param": c.params[0] if worst in ("left", "right") else c.params[1],
                  "delta": need, "side": worst, "bad_sides": sorted(bad)},
+            )
+
+    elif kind == "hole_inside_circle":
+        hx, hy, outer = (spec.value(p) for p in c.params[:3])
+        center = outer / 2
+        radius = math.hypot(hx - center, hy - center)
+        hole_radius = _hole_diameter(spec) / 2
+        outer_limit = outer / 2 - hole_radius
+        inner_param = spec.params.get("flange.inner_d")
+        inner_limit = (
+            inner_param.value / 2 + hole_radius if inner_param is not None else 0.0
+        )
+        if radius > outer_limit + c.tolerance or radius < inner_limit - c.tolerance:
+            return _make_issue(
+                c,
+                spec,
+                [
+                    f"孔心半径 {radius:.4g} 超出允许范围 "
+                    f"[{inner_limit:.4g}, {outer_limit:.4g}]"
+                ],
+                {"param": c.params[0], "radial_offset": center},
             )
 
     elif kind == "spacing_min":

@@ -22,6 +22,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from typing import Any
 
 TIMEOUT = 20.0
@@ -32,12 +33,65 @@ VISION_MAX_SIDE = 1600
 VISION_JPEG_QUALITY = 85
 
 
-def llm_available() -> bool:
-    return bool(os.environ.get("LLM_BASE_URL"))
+@dataclass(frozen=True)
+class LlmRuntimeConfig:
+    base_url: str
+    api_key: str
+    model: str
+    vision_model: str | None = None
 
 
-def vision_available() -> bool:
+def normalize_base_url(value: str) -> str:
+    base = value.strip().rstrip("/")
+    for suffix in ("/chat/completions", "/responses"):
+        if base.endswith(suffix):
+            return base[: -len(suffix)].rstrip("/")
+    return base
+
+
+def runtime_config(value: LlmRuntimeConfig | dict[str, Any] | None) -> LlmRuntimeConfig | None:
+    if isinstance(value, LlmRuntimeConfig):
+        return value
+    if not isinstance(value, dict):
+        return None
+    base_url = normalize_base_url(str(value.get("base_url") or ""))
+    model = str(value.get("model") or "").strip()
+    if not base_url or not model:
+        return None
+    return LlmRuntimeConfig(
+        base_url=base_url,
+        api_key=str(value.get("api_key") or "").strip(),
+        model=model,
+        vision_model=str(value.get("vision_model") or "").strip() or None,
+    )
+
+
+def _effective_config(
+    runtime: LlmRuntimeConfig | dict[str, Any] | None,
+) -> LlmRuntimeConfig:
+    resolved = runtime_config(runtime)
+    if resolved:
+        return resolved
+    return LlmRuntimeConfig(
+        base_url=normalize_base_url(os.environ.get("LLM_BASE_URL", "")),
+        api_key=os.environ.get("LLM_API_KEY", ""),
+        model=os.environ.get("LLM_MODEL", "default"),
+        vision_model=os.environ.get("LLM_VISION_MODEL") or None,
+    )
+
+
+def llm_available(
+    runtime: LlmRuntimeConfig | dict[str, Any] | None = None,
+) -> bool:
+    return bool(_effective_config(runtime).base_url)
+
+
+def vision_available(
+    runtime: LlmRuntimeConfig | dict[str, Any] | None = None,
+) -> bool:
     """多模态是否可用：配置了 base_url 且未被 LLM_VISION=0 显式关闭。"""
+    if runtime_config(runtime):
+        return True
     from .cloud import vision_available as _vision_available
 
     return _vision_available()
@@ -109,10 +163,15 @@ def encode_image_for_vision(path: str, *, max_side: int = VISION_MAX_SIDE) -> tu
 # --------------------------------------------------------------------------- #
 # 调用
 # --------------------------------------------------------------------------- #
-def _post_chat(body: dict[str, Any], timeout: float) -> str | None:
+def _post_chat(
+    body: dict[str, Any],
+    timeout: float,
+    runtime: LlmRuntimeConfig | dict[str, Any] | None = None,
+) -> str | None:
     """统一的 chat/completions POST，失败一律返回 None（不抛出）。"""
-    base = os.environ.get("LLM_BASE_URL", "").rstrip("/")
-    key = os.environ.get("LLM_API_KEY", "")
+    config = _effective_config(runtime)
+    base = config.base_url
+    key = config.api_key
     if not base:
         return None
 
@@ -138,13 +197,15 @@ def complete_vision(
     max_tokens: int = 1200,
     temperature: float = 0.0,
     timeout: float | None = None,
+    runtime: LlmRuntimeConfig | dict[str, Any] | None = None,
 ) -> str | None:
     """多模态调用：把图纸图片与提示词一起发给 MaaS，返回文本。
 
     未配置、图片编码失败或请求失败时返回 None，调用方需自行降级。
     超时可用 ``LLM_VISION_TIMEOUT``（秒）覆盖，默认 90s。
     """
-    base = os.environ.get("LLM_BASE_URL", "").rstrip("/")
+    config = _effective_config(runtime)
+    base = config.base_url
     if not base:
         return None
 
@@ -160,7 +221,7 @@ def complete_vision(
             timeout = VISION_TIMEOUT
 
     data_uri = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
-    model = os.environ.get("LLM_VISION_MODEL") or os.environ.get("LLM_MODEL", "default")
+    model = config.vision_model or config.model
 
     messages: list[dict[str, Any]] = []
     if system:
@@ -181,6 +242,7 @@ def complete_vision(
             "temperature": temperature,
         },
         timeout,
+        runtime=config,
     )
 
 
@@ -211,16 +273,17 @@ def extract_json(text: str | None) -> Any:
     return None
 
 
-def _config() -> tuple[str, str, str]:
-    base = os.environ.get("LLM_BASE_URL", "").rstrip("/")
-    key = os.environ.get("LLM_API_KEY", "")
-    model = os.environ.get("LLM_MODEL", "default")
-    return base, key, model
-
-
-def complete(prompt: str, *, system: str | None = None, max_tokens: int = 512) -> str | None:
+def complete(
+    prompt: str,
+    *,
+    system: str | None = None,
+    max_tokens: int = 512,
+    runtime: LlmRuntimeConfig | dict[str, Any] | None = None,
+) -> str | None:
     """调用 OpenAI 兼容的 chat/completions。未配置或失败时返回 None。"""
-    base, _key, model = _config()
+    config = _effective_config(runtime)
+    base = config.base_url
+    model = config.model
     if not base:
         return None
 
@@ -237,7 +300,72 @@ def complete(prompt: str, *, system: str | None = None, max_tokens: int = 512) -
             "temperature": 0.2,
         },
         TIMEOUT,
+        runtime=config,
     )
+
+
+def propose_repair_candidates(
+    context: dict[str, Any],
+    *,
+    runtime: LlmRuntimeConfig | dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Ask the model for bounded parameter changes; callers still validate everything."""
+    if not llm_available(runtime):
+        return []
+    prompt = (
+        "你是机械工程图纸修复规划器。根据给定参数、问题、约束和影响关系提出候选修复。"
+        "只允许修改 allowed_parameters 中已有的参数 ID，不得新增或删除参数、特征和约束。"
+        "每个候选必须填补 issue_id，并说明依据。只输出 JSON：\n"
+        '{"candidates":[{"issue_id":"...","confidence":0.8,'
+        '"reason":"依据图纸或约束","changes":[{"param":"hole.x1","new":15.0}]}]}\n'
+        f"上下文：{json.dumps(context, ensure_ascii=False)[:12000]}"
+    )
+    text = complete(
+        prompt,
+        system=(
+            "你只提出可验证的候选修改，不判定修复成功。"
+            "信息不足时必须返回空 candidates，禁止猜测未给出依据的尺寸。"
+        ),
+        max_tokens=1400,
+        runtime=runtime,
+    )
+    data = extract_json(text)
+    if not isinstance(data, dict) or not isinstance(data.get("candidates"), list):
+        return []
+    candidates: list[dict[str, Any]] = []
+    for item in data["candidates"][:12]:
+        if not isinstance(item, dict):
+            continue
+        changes = item.get("changes")
+        if not isinstance(changes, list):
+            continue
+        normalized_changes = []
+        for change in changes[:8]:
+            if not isinstance(change, dict):
+                continue
+            param = str(change.get("param") or "")
+            value = change.get("new")
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                continue
+            if param and numeric == numeric and abs(numeric) != float("inf"):
+                normalized_changes.append({"param": param, "new": numeric})
+        if not normalized_changes:
+            continue
+        try:
+            confidence = float(item.get("confidence", 0.5))
+        except (TypeError, ValueError):
+            confidence = 0.5
+        candidates.append(
+            {
+                "issue_id": str(item.get("issue_id") or ""),
+                "confidence": max(0.0, min(1.0, confidence)),
+                "reason": str(item.get("reason") or "")[:500],
+                "changes": normalized_changes,
+            }
+        )
+    return candidates
 
 
 def explain_run(result: dict[str, Any], *, use_llm: bool = True) -> dict[str, Any]:

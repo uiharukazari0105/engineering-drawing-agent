@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ChevronRight, Download } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +46,13 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => resizeObserver?.disconnect());
+
+watch(
+  () => [props.activeTab, props.open] as const,
+  ([tab, open]) => {
+    if (tab === "assembly" && open) void workbench.runAssemblyCheck();
+  },
+);
 </script>
 
 <template>

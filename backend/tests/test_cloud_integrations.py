@@ -212,6 +212,61 @@ def test_parse_drawing_end_to_end_with_mocked_vision(monkeypatch):
     assert any("多模态" in n for n in res.notes)
 
 
+def test_parse_drawing_uses_request_runtime_vision_config(monkeypatch):
+    import os
+
+    from app import drawing, llm
+
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    png = os.path.join(root, "samples", "plate_normal.png")
+    if not os.path.exists(png):
+        pytest.skip("缺少样例 PNG")
+
+    monkeypatch.setattr(drawing, "_VISION_FAILS", 0)
+    monkeypatch.setattr(drawing, "_VISION_COOLDOWN_UNTIL", 0.0)
+    runtime = {
+        "base_url": "https://vision.example/v1/chat/completions",
+        "api_key": "runtime-key",
+        "model": "text-model",
+        "vision_model": "vision-model",
+    }
+    called: dict[str, object] = {}
+    fake = json.dumps(
+        {
+            "classification": {
+                "family": "plate",
+                "confidence": 0.93,
+                "evidence": ["矩形板和四个通孔"],
+            },
+            "plate": {
+                "L": {"value": 120.0, "confidence": 0.92},
+                "W": {"value": 80.0, "confidence": 0.9},
+                "T": {"value": 6.0, "confidence": 0.7},
+            },
+            "hole": {
+                "d": {"value": 6.5, "confidence": 0.9},
+                "centers": [
+                    {"x": 15, "y": 15, "confidence": 0.86},
+                    {"x": 105, "y": 15, "confidence": 0.86},
+                    {"x": 15, "y": 65, "confidence": 0.86},
+                    {"x": 105, "y": 65, "confidence": 0.86},
+                ],
+            },
+        }
+    )
+
+    def fake_vision(*args, **kwargs):
+        called["runtime"] = kwargs.get("runtime")
+        return fake
+
+    monkeypatch.setattr(llm, "complete_vision", fake_vision)
+    result = drawing.parse_drawing(png, llm_config=runtime)
+
+    assert called["runtime"] == runtime
+    assert result.spec.value("hole.x4") == 105.0
+    assert result.drawing["understanding"]["fusion"]["model_used"] is True
+
+
 def test_parse_drawing_skips_vision_when_disabled(monkeypatch):
     """use_vision=False 时必须完全不调用模型（可复现的确定性路径）。"""
     import os

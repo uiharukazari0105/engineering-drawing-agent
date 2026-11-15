@@ -28,6 +28,9 @@ defineProps<{ fixes: FixRecord[] }>();
           {{ fix.rolled_back ? "已回滚" : fix.regression_passed ? "回归通过" : "待验证" }}
         </Badge>
         <Badge>预算 #{{ fix.budget_used }}</Badge>
+        <Badge :variant="fix.geometry_valid ? 'success' : 'warning'">
+          {{ fix.geometry_valid ? "几何合法" : "模型未验证" }}
+        </Badge>
       </div>
       <div class="mt-2 flex flex-wrap gap-1">
         <span
@@ -42,6 +45,9 @@ defineProps<{ fixes: FixRecord[] }>();
       </div>
       <div v-if="fix.affected_constraints.length" class="mt-1.5 flex flex-wrap gap-1">
         <Badge v-for="id in fix.affected_constraints" :key="id" variant="info">{{ id }}</Badge>
+      </div>
+      <div v-if="fix.validation_evidence?.length" class="mt-1.5 text-[9px] text-emerald-800">
+        {{ fix.validation_evidence.join("；") }}
       </div>
       <p v-if="fix.note" class="mt-1 text-[10px] text-muted-foreground">{{ fix.note }}</p>
     </article>

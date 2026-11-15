@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Check, Download, UserRound } from "@lucide/vue";
+import { Check, Download, UserRound, Wrench } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { TaskResponse, WorkflowResult } from "@/types/api";
@@ -11,7 +11,10 @@ const props = defineProps<{
   busy: string | null;
 }>();
 
-const emit = defineEmits<{ export: [] }>();
+const emit = defineEmits<{
+  export: [];
+  approve: [issueId: string];
+}>();
 
 const reasons: Record<string, string> = {
   budget_exhausted: "修复预算已用尽",
@@ -19,6 +22,8 @@ const reasons: Record<string, string> = {
   not_fixable: "当前问题不适合参数修复",
   propose_error: "修复候选生成失败",
   no_safe_candidate: "未找到满足安全约束的候选方案",
+  manual_mode: "当前为手动模式，必须人工确认",
+  high_impact: "候选修复影响范围较大",
 };
 
 const pending = computed(() => {
@@ -63,6 +68,15 @@ const pending = computed(() => {
       </div>
       <div class="mt-1 text-[11px]">{{ item.reason }}</div>
       <div class="mt-0.5 text-[10px] text-muted-foreground">{{ item.detail }}</div>
+      <Button
+        size="sm"
+        class="mt-2"
+        :disabled="Boolean(busy) || item.title === 'family.classification'"
+        @click="emit('approve', item.title)"
+      >
+        <Wrench :size="13" />
+        {{ item.title === "family.classification" ? "需补充零件族参数" : "确认并继续" }}
+      </Button>
     </div>
     <Button
       v-if="result"

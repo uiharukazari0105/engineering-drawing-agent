@@ -15,6 +15,7 @@ from .models import (
     Spec,
 )
 from .rules import check_all
+from .validation import validate_model
 
 
 def audit_geometric(spec: Spec) -> list[Issue]:
@@ -43,9 +44,38 @@ def audit_design_intent(spec: Spec) -> list[Issue]:
     return issues
 
 
-def audit(spec: Spec, *, include_intent: bool = True) -> list[Issue]:
+def audit_drawing_model(spec: Spec, *, use_kernel: bool = False) -> list[Issue]:
+    """图纸 Spec 与重建模型之间的确定性一致性检查。"""
+    validation = validate_model(spec, use_kernel=use_kernel)
+    issues: list[Issue] = []
+    for item in validation["issues"]:
+        issues.append(
+            Issue(
+                id=f"issue::drawing_model::{item['code']}",
+                code=item["code"],
+                layer=IssueLayer.DRAWING_MODEL,
+                severity=Severity.HIGH,
+                confidence=0.95,
+                location={"validation": "model"},
+                evidence=[item["message"]],
+                fixable=False,
+                constraint_id=None,
+            )
+        )
+    return issues
+
+
+def audit(
+    spec: Spec,
+    *,
+    include_intent: bool = True,
+    include_model: bool = False,
+    use_kernel: bool = False,
+) -> list[Issue]:
     """运行全部审查层，返回问题列表。"""
     issues = audit_geometric(spec)
+    if include_model:
+        issues += audit_drawing_model(spec, use_kernel=use_kernel)
     if include_intent:
         issues += audit_design_intent(spec)
     return issues

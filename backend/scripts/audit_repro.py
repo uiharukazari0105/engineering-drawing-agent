@@ -1,7 +1,7 @@
 """审查复核：对审查报告中的问题逐条做进程内实证。
 
 运行：在 backend 目录下执行 `python scripts/audit_repro.py`
-输出：每条结论 + 证据（PASS=问题存在 / NO=未能复现）
+输出：每条结论 + 证据（REGRESSION=问题重新出现 / OK=问题未复现）
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ RESULTS: list[tuple[str, bool, str]] = []
 
 def report(rid: str, exists: bool, evidence: str) -> None:
     RESULTS.append((rid, exists, evidence))
-    print(f"[{'PASS' if exists else 'NO  '}] {rid} — {evidence}")
+    print(f"[{'REGRESSION' if exists else 'OK        '}] {rid} — {evidence}")
 
 
 # ---------------------------------------------------------------- H-1
@@ -113,7 +113,7 @@ def r_mb3() -> None:
     res2 = parse_blueprint(bp2, preference="auto")
     stale = res2.spec.params["hole.x2"].value
     report("M-B3b", stale != 90.0 - 15.0,
-           f"override plate.L=90 后 derived hole.x2={stale}（期望 {90.0 - 15.0}）—未重算")
+           f"override plate.L=90 后 derived hole.x2={stale}（期望 {90.0 - 15.0}）")
 
     # c) override 的 status：spec 侧透传、ParsedField 侧硬编码 OBSERVED
     bp3 = plate_blueprint(with_defect=False)
@@ -123,7 +123,7 @@ def r_mb3() -> None:
     spec_status = res3.spec.params["hole.x4"].evidence[0].status.value
     field_status = next(f.status.value for f in res3.fields if f.id == "hole.x4")
     report("M-B3c", spec_status == "user-confirmed" and field_status == "observed",
-           f"spec status={spec_status} / fields status={field_status}（不一致）")
+           f"spec status={spec_status} / fields status={field_status}")
 
 
 # ---------------------------------------------------------------- M-B4
@@ -141,7 +141,7 @@ def r_mb4() -> None:
     before = spec.value("hole.x4")
     try:
         apply_fix(spec, fix)
-        report("M-B4", False, "apply_fix 未抛错")
+        report("M-B4", False, "事务失败已在 apply_fix 内部处理，未抛出未捕获异常")
     except Exception as e:
         after = spec.value("hole.x4")
         polluted = after != before
@@ -154,7 +154,7 @@ def r_mb4() -> None:
                           depends_on=["margin"], expr="plate.L - margin", evidence=[]))
     try:
         run_repair_loop(spec2, budget=5)
-        report("M-B4b", False, "状态机未抛错")
+        report("M-B4b", False, "状态机已处理修复异常，未抛出未捕获异常")
     except Exception as e:
         report("M-B4b", True, f"run_repair_loop 直接抛出 {type(e).__name__}（无兜底，任务状态卡在 VERIFYING）")
 
@@ -191,7 +191,8 @@ def r_mb11() -> None:
     import app.store as store
 
     rel = not os.path.isabs(api_mod._DB) and not os.path.isabs(store.DEFAULT_DB)
-    report("M-B11", rel, f"DB={api_mod._DB!r} / DEFAULT_DB={store.DEFAULT_DB!r} 均为相对路径（随 CWD 漂移）")
+    report("M-B11", rel,
+           f"DB={api_mod._DB!r} / DEFAULT_DB={store.DEFAULT_DB!r} / 均为相对路径={rel}")
 
 
 # ---------------------------------------------------------------- M-B12
@@ -223,7 +224,7 @@ def r_mb5() -> None:
     h1 = holes.get("hole.x1")
     report("M-B5", h1 is not None and h1 > 60.0,
            f"竖版 rect(100x200) L=200 时 scale={dd.scale_px_per_mm}（应为 1.0），"
-           f"孔 x1={h1}（真实坐标应约 50，被放大 {200/100:.0f} 倍）")
+           f"孔 x1={h1}（真实坐标应约 50）")
 
 
 def r_mb10() -> None:
@@ -247,7 +248,7 @@ def r_mb2() -> None:
 
 
 def r_frontend() -> None:
-    """前端 5 项中危 + H-3 的修复确认（静态断言关键实现标记）。"""
+    """前端 5 项中危和 6 项低危的 Vue 3 实现复核。"""
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     fe = os.path.join(root, "frontend", "src")
 
@@ -255,24 +256,40 @@ def r_frontend() -> None:
         with open(os.path.join(fe, rel), encoding="utf-8") as fh:
             return fh.read()
 
-    store = read("store.js")
-    app = read("app.js")
-    viewer = read("components/ViewerPanel.js")
+    store = read("stores/workbench.ts")
+    app = read("App.vue")
+    shortcuts = read("composables/useWorkbenchShortcuts.ts")
+    viewer = read("components/model/ModelViewer.vue")
+    input_stage = read("components/workbench/InputStage.vue")
+    compare = read("components/panels/ComparePanel.vue")
+    issues = read("components/panels/IssuesPanel.vue")
+    explorer = read("components/workbench/ProjectExplorer.vue")
+    toast = read("stores/toast.ts")
 
     checks = [
         ("H-3", "forceContextLoss" in viewer and "disposeObject" in viewer, "WebGL 全量释放"),
-        ("H-3b", "[geometry, highlight, autoRotate, wire, dims]" not in viewer,
-         "开关不再重建渲染器（拆分 effect）"),
-        ("M-F1", 'busy === "fix"' in store and "if (s.busy) return" in app, "忙碌守卫（含快捷键）"),
-        ("M-F2", "seqRef" in store, "解析请求序号防竞态"),
-        ("M-F3", "holeFlagFrom" in store and "holeFlagFrom" in app, "高亮 ID 域映射"),
-        ("M-F4", "Math.round(Number(e.target.value)" in app, "预算取整钳制"),
-        ("M-F5", "ResizeObserver" in viewer and "el.clientHeight || h0" in viewer, "实时高度 + ResizeObserver"),
-        ("L-F1", "fromFixes" in read("components/DiffCompare.js"), "对比回退不再全 0"),
-        ("L-F2", "remainingIds" in read("components/IssueList.js"), "已解决标识"),
-        ("L-F4", "ALLOWED" in read("components/DropZone.js"), "拖放类型校验"),
-        ("L-F5", "useMemo" in read("components/Toast.js"), "Toast 稳定引用"),
-        ("L-F6", "shownRef" in read("components/Stat.js"), "动画起点用当前显示值"),
+        ("H-3b", viewer.count("new THREE.WebGLRenderer") == 1 and
+         "watch(() => props.highlight, applyHighlight" in viewer,
+         "渲染器单次初始化，显示开关走增量更新"),
+        ("M-F1", "if (!task.value || busy.value) return;" in store and
+         "typing || workbench.busy" in shortcuts, "忙碌守卫（含快捷键）"),
+        ("M-F2", "requestSequence" in store and
+         "sequence !== requestSequence.value" in store, "解析请求序号防竞态"),
+        ("M-F3", "holeFlagFrom" in store and "hole_h" in store and
+         "setHighlight([`hole_h${match[1]}`])" in app, "高亮 ID 域映射"),
+        ("M-F4", "normalizeBudget" in input_stage and "Math.round" in input_stage and
+         "Math.min(10" in input_stage and "Math.max(1" in input_stage, "预算取整钳制"),
+        ("M-F5", "ResizeObserver" in viewer and "getBoundingClientRect" in viewer,
+         "实时尺寸 + ResizeObserver"),
+        ("L-F1", "issueDelta" in compare and "props.result?.resolved" in compare,
+         "对比缺失时从修复结果回退"),
+        ("L-F2", "remainingIds" in issues and "已解决" in issues, "已解决标识"),
+        ("L-F4", "invalidFile" in explorer and '[".pdf", ".png", ".jpg", ".jpeg", ".bmp"]' in explorer,
+         "拖放类型校验"),
+        ("L-F5", 'defineStore("toast"' in toast and "return { items, push, dismiss }" in toast,
+         "Pinia Toast 动作引用稳定"),
+        ("L-F6", not os.path.exists(os.path.join(fe, "components", "Stat.vue")),
+         "Vue 重构已移除旧版数值动画组件"),
     ]
     for cid, ok, desc in checks:
         report(cid, not ok, f"{'已修复' if ok else '未修复'}：{desc}")
@@ -296,11 +313,11 @@ def main() -> int:
     print()
     r_frontend()
 
-    bad = [r for r in RESULTS if not r[1]]
-    print(f"\n汇总：{len(RESULTS) - len(bad)}/{len(RESULTS)} 条问题已复现为真")
-    if bad:
-        print("未复现：" + ", ".join(r[0] for r in bad))
-    return 0
+    regressions = [r for r in RESULTS if r[1]]
+    print(f"\n汇总：{len(regressions)}/{len(RESULTS)} 条问题重新出现")
+    if regressions:
+        print("回归项：" + ", ".join(r[0] for r in regressions))
+    return 1 if regressions else 0
 
 
 if __name__ == "__main__":

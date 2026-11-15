@@ -37,12 +37,20 @@ const steps = computed(() => [
   {
     name: "局部参数修复器",
     done: Boolean(props.result),
-    note: props.result ? `预算 ${props.result.budget.used}/${props.result.budget.total} · ${props.result.state}` : "等待启动",
+    note: props.result
+      ? `预算 ${props.result.budget.used}/${props.result.budget.total} · ${
+          props.result.llm_plan?.attempted
+            ? `模型候选 ${props.result.llm_plan.candidate_count} 项`
+            : "确定性候选"
+        }`
+      : "等待启动",
   },
   {
     name: "几何重建与回归验证",
-    done: Boolean(props.result && props.geometry),
-    note: props.result ? `对比 ${props.compare?.changed_params.length ?? 0} 项参数` : "等待修复",
+    done: Boolean(props.result?.final_validation?.valid && props.geometry),
+    note: props.result?.final_validation
+      ? `模型校验 ${props.result.final_validation.valid ? "通过" : "失败"} · 对比 ${props.compare?.changed_params.length ?? 0} 项参数`
+      : "等待修复",
   },
   {
     name: "证据报告生成器",
@@ -78,6 +86,16 @@ const steps = computed(() => [
         </div>
         <p class="mt-1 text-[8px] text-muted-foreground">{{ step.note }}</p>
       </div>
+    </div>
+
+    <div
+      v-if="result?.llm_plan?.attempted"
+      class="flex flex-wrap items-center gap-1.5 rounded border border-border bg-secondary/30 p-2 text-[9px] text-muted-foreground"
+    >
+      <Badge variant="info">LLM 修复规划</Badge>
+      <span>候选 {{ result.llm_plan.candidate_count }} 项</span>
+      <span>通过回归 {{ result.llm_plan.accepted_count }} 项</span>
+      <span>所有候选均经过参数传播、CadQuery 重建和回滚检查</span>
     </div>
 
     <Button

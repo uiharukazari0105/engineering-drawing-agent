@@ -5,7 +5,9 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  LibraryBig,
   Layers3,
+  Trash2,
   UploadCloud,
 } from "@lucide/vue";
 import { Button } from "@/components/ui/button";
@@ -18,17 +20,21 @@ const props = defineProps<{
   folders: ProjectFolder[];
   activeId: string | null;
   activeFolderId: string | null;
+  presetCount?: number;
 }>();
 
 const emit = defineEmits<{
   select: [id: string];
   create: [];
   assembly: [];
+  presets: [];
   createFolder: [name: string];
   selectFolder: [id: string | null];
   drawingFile: [file: File];
   invalidFile: [file: File];
   move: [documentId: string, folderId: string | null];
+  deleteDocument: [id: string];
+  deleteFolder: [id: string];
 }>();
 
 const expanded = ref<string[]>([...props.folders.map((folder) => folder.id)]);
@@ -141,13 +147,16 @@ function dropOnFolder(event: DragEvent, folderId: string | null) {
           <span>未分类图纸</span>
           <Badge class="ml-auto">{{ unfiled.length }}</Badge>
         </button>
-        <button
+        <div
           v-for="document in unfiled"
           :key="document.id"
+          class="group ml-3 flex min-w-0 items-center"
+        >
+          <button
           type="button"
           :class="
             cn(
-              'ml-3 flex min-w-0 items-center gap-1.5 rounded px-1.5 py-1 text-left text-muted-foreground hover:bg-accent',
+              'flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-muted-foreground hover:bg-accent',
               activeId === document.id && 'bg-accent text-foreground',
             )
           "
@@ -162,52 +171,86 @@ function dropOnFolder(event: DragEvent, folderId: string | null) {
             class="ml-auto size-1.5 shrink-0 rounded-full"
             :class="document.result?.state === 'DONE' ? 'bg-emerald-600' : 'bg-slate-400'"
           />
-        </button>
+          </button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-6 opacity-0 group-hover:opacity-100 focus:opacity-100"
+            :aria-label="`删除图纸 ${document.title}`"
+            @click="emit('deleteDocument', document.id)"
+          >
+            <Trash2 :size="11" class="text-destructive" />
+          </Button>
+        </div>
 
         <div
           v-for="folder in folders"
           :key="folder.id"
           class="grid gap-0.5"
         >
-          <button
-            type="button"
-            class="flex items-center gap-1.5 rounded px-1.5 py-1 text-muted-foreground hover:bg-accent"
-            :class="{ 'bg-accent text-foreground': activeFolderId === folder.id }"
-            @click="emit('selectFolder', folder.id)"
-            @dragover.prevent
-            @drop.prevent="dropOnFolder($event, folder.id)"
-          >
-            <ChevronRight
-              :size="11"
-              class="transition-transform"
-              :class="{ 'rotate-90': expanded.includes(folder.id) }"
-              @click.stop="toggleFolder(folder.id)"
-            />
-            <Folder :size="12" class="text-amber-700" />
-            <span class="truncate">{{ folder.name }}</span>
-            <Badge class="ml-auto">
-              {{ documents.filter((document) => document.folderId === folder.id).length }}
-            </Badge>
-          </button>
-          <button
+          <div class="group flex min-w-0 items-center">
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-muted-foreground hover:bg-accent"
+              :class="{ 'bg-accent text-foreground': activeFolderId === folder.id }"
+              @click="emit('selectFolder', folder.id)"
+              @dragover.prevent
+              @drop.prevent="dropOnFolder($event, folder.id)"
+            >
+              <ChevronRight
+                :size="11"
+                class="transition-transform"
+                :class="{ 'rotate-90': expanded.includes(folder.id) }"
+                @click.stop="toggleFolder(folder.id)"
+              />
+              <Folder :size="12" class="text-amber-700" />
+              <span class="truncate">{{ folder.name }}</span>
+              <Badge class="ml-auto">
+                {{ documents.filter((document) => document.folderId === folder.id).length }}
+              </Badge>
+            </button>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-6 opacity-0 group-hover:opacity-100 focus:opacity-100"
+              :aria-label="`删除文件夹 ${folder.name}`"
+              @click="emit('deleteFolder', folder.id)"
+            >
+              <Trash2 :size="11" class="text-destructive" />
+            </Button>
+          </div>
+          <div
             v-for="document in documents.filter((item) => item.folderId === folder.id)"
             v-show="expanded.includes(folder.id)"
             :key="document.id"
-            type="button"
-            :class="
-              cn(
-                'ml-6 flex min-w-0 items-center gap-1.5 rounded px-1.5 py-1 text-left text-muted-foreground hover:bg-accent',
-                activeId === document.id && 'bg-accent text-foreground',
-              )
-            "
-          draggable="true"
-          @dragstart="startDocumentDrag($event, document.id)"
-          @dragend="draggingId = null"
-            @click="emit('select', document.id)"
+            class="group ml-6 flex min-w-0 items-center"
           >
-            <FileText :size="12" class="shrink-0" />
-            <span class="truncate">{{ document.title }}</span>
-          </button>
+            <button
+              type="button"
+              :class="
+                cn(
+                  'flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-muted-foreground hover:bg-accent',
+                  activeId === document.id && 'bg-accent text-foreground',
+                )
+              "
+              draggable="true"
+              @dragstart="startDocumentDrag($event, document.id)"
+              @dragend="draggingId = null"
+              @click="emit('select', document.id)"
+            >
+              <FileText :size="12" class="shrink-0" />
+              <span class="truncate">{{ document.title }}</span>
+            </button>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-6 opacity-0 group-hover:opacity-100 focus:opacity-100"
+              :aria-label="`删除图纸 ${document.title}`"
+              @click="emit('deleteDocument', document.id)"
+            >
+              <Trash2 :size="11" class="text-destructive" />
+            </Button>
+          </div>
         </div>
 
         <div class="my-1 h-px bg-border" />
@@ -219,6 +262,15 @@ function dropOnFolder(event: DragEvent, folderId: string | null) {
           <Layers3 :size="12" />
           <span>零件组合检查</span>
           <Badge class="ml-auto">{{ documents.filter((item) => item.geometry).length }}</Badge>
+        </button>
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded px-1.5 py-1 text-muted-foreground hover:bg-accent"
+          @click="emit('presets')"
+        >
+          <LibraryBig :size="12" />
+          <span>预设图纸库</span>
+          <Badge class="ml-auto">{{ presetCount ?? 0 }}</Badge>
         </button>
       </div>
     </div>

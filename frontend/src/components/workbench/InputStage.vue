@@ -19,13 +19,25 @@ const modes: Array<{ value: Preference; label: string }> = [
 
 const primaryLabel = computed(() => {
   if (!workbench.task) return "开始任务";
+  if ((workbench.task.spec as { kind?: string } | undefined)?.kind === "generic") return "等待零件族确认";
   if (!workbench.result) return "执行修复";
   return "导出记录";
 });
+const genericTask = computed(
+  () => (workbench.task?.spec as { kind?: string } | undefined)?.kind === "generic",
+);
+
+function normalizeBudget(event: Event) {
+  const raw = Number((event.target as HTMLInputElement).value);
+  const next = Number.isFinite(raw) ? raw : 5;
+  workbench.budget = Math.min(10, Math.max(1, Math.round(next)));
+}
 
 async function primaryAction() {
   if (!workbench.task) {
     await workbench.parseBlueprint();
+  } else if (genericTask.value) {
+    return;
   } else if (!workbench.result) {
     emit("fix");
   } else {
@@ -54,11 +66,13 @@ async function primaryAction() {
       <label class="inline-flex items-center gap-1.5 text-[10px] text-muted-foreground">
         预算
         <input
-          v-model.number="workbench.budget"
+          :value="workbench.budget"
           type="number"
           min="1"
           max="10"
+          step="1"
           class="h-7 w-12 rounded-[3px] border border-border bg-card px-1.5 font-mono text-[10px] text-foreground outline-none focus:border-primary"
+          @input="normalizeBudget"
         />
       </label>
     </div>
@@ -80,7 +94,7 @@ async function primaryAction() {
       </Button>
       <Button
         size="sm"
-        :disabled="Boolean(workbench.busy)"
+        :disabled="Boolean(workbench.busy) || genericTask"
         @click="primaryAction"
       >
         <LoaderCircle v-if="workbench.busy === 'fix'" :size="14" class="animate-spin" />

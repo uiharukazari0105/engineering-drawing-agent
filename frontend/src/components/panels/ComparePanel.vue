@@ -23,6 +23,11 @@ const rows = computed(() => {
 
 const remaining = computed(() => props.compare?.remaining ?? props.result?.remaining ?? []);
 const resolved = computed(() => props.compare?.resolved ?? []);
+const issueDelta = computed(() =>
+  props.compare
+    ? props.compare.before_issue_count - props.compare.after_issue_count
+    : props.result?.resolved ?? 0,
+);
 </script>
 
 <template>
@@ -46,7 +51,7 @@ const resolved = computed(() => props.compare?.resolved ?? []);
         <small class="block text-[9px] text-muted-foreground">剩余</small>
       </div>
       <div class="px-2 py-2 text-center">
-        <b class="font-mono text-lg">{{ compare ? compare.before_issue_count - compare.after_issue_count : 0 }}</b>
+        <b class="font-mono text-lg">{{ issueDelta }}</b>
         <small class="block text-[9px] text-muted-foreground">问题变化</small>
       </div>
     </div>

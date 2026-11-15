@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="Chili3D parametric browser CAD workspace integrated into EDM-01"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="./favicon.svg" />
+    <script>
+      (() => {
+        const params = new URLSearchParams(window.location.search);
+        window.__EDM_CHILI_BOOT__ = {
+          autostart: params.get("autostart") !== "0",
+          sourceUrl: params.get("url"),
+          documentName: params.get("name"),
+        };
+        window.history.replaceState(null, "", window.location.pathname);
+      })();
+    </script>
+    <link rel="stylesheet" href="./index.css" />
+    <link rel="stylesheet" href="./main.css" />
+    <title>EDM Freeform CAD · Chili3D 0.8</title>
+  </head>
+  <body>
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <script defer src="./main.js"></script>
+    <script defer src="./edm-shell.js"></script>
+  </body>
+</html>

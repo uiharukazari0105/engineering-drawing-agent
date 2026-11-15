@@ -99,6 +99,7 @@ class Constraint:
     severity: Severity = Severity.HIGH
     layer: IssueLayer = IssueLayer.GEOMETRIC
     fixable: bool = True
+    source: str = "template:plate_v1"
     description: str = ""
 
 
@@ -137,13 +138,18 @@ class Fix:
     regression_passed: bool = False
     rolled_back: bool = False
     budget_used: int = 0
+    model_rebuilt: bool = False
+    geometry_valid: bool = False
+    validation_evidence: list[str] = field(default_factory=list)
     note: str = ""
+    source: str = "deterministic"
 
 
 @dataclass
 class Spec:
     """零件规格：参数 + 特征 + 约束。"""
 
+    kind: str = "plate"
     params: dict[str, Param] = field(default_factory=dict)
     features: dict[str, Feature] = field(default_factory=dict)
     constraints: dict[str, Constraint] = field(default_factory=dict)
@@ -175,7 +181,7 @@ class Spec:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Spec":
         """由 to_dict() 的输出重建 Spec（用于持久化回灌）。"""
-        spec = cls()
+        spec = cls(kind=data.get("kind", "plate"))
         for pid, pd in (data.get("params") or {}).items():
             evs = [
                 Evidence(
@@ -207,6 +213,7 @@ class Spec:
                 severity=Severity(cd.get("severity", "high")),
                 layer=IssueLayer(cd.get("layer", "geometric")),
                 fixable=cd.get("fixable", True),
+                source=cd.get("source", "template:plate_v1"),
                 description=cd.get("description", ""),
             )
         return spec

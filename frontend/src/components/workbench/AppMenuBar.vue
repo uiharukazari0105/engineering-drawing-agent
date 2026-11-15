@@ -34,6 +34,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   openFile: [];
+  newBody: [];
+  openFreeform: [];
   loadBlueprint: [];
   exportReport: [];
   parseDrawing: [];
@@ -61,6 +63,8 @@ const menus = computed<MenuDefinition[]>(() => [
     label: "文件",
     items: [
       { label: "打开图纸…", shortcut: "Ctrl+O", action: "openFile" },
+      { label: "新建实体…", action: "newBody" },
+      { label: "自由建模（Chili3D）…", action: "openFreeform" },
       { label: "新建文件夹", action: "newFolder" },
       { label: "保存工程…", action: "saveProject" },
       { label: "读取工程…", action: "loadProject" },
@@ -142,6 +146,8 @@ function execute(item: MenuItem) {
   }
   const eventMap = {
     openFile: "openFile",
+    newBody: "newBody",
+    openFreeform: "openFreeform",
     loadBlueprint: "loadBlueprint",
     exportReport: "exportReport",
     parseDrawing: "parseDrawing",
