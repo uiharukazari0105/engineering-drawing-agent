@@ -101,9 +101,8 @@ export function createDrawingTools(
       },
       summarize: (result) => {
         const value = result as DrawingMutationResult;
-        return value.applied
-          ? `已更新 ${Object.keys(value.parameters).length} 个参数`
-          : "参数未应用";
+        if (!value.applied) return "参数未应用";
+        return `已更新 ${Object.keys(value.parameters).length} 个参数。旧的修复记录与回归对比已失效：若任务目标是审查修复，必须继续调用 drawing_run_repair 生成新的修复记录，否则工作台 LOG/VER/RUN 面板会是空的。`;
       },
     },
     {
@@ -218,7 +217,7 @@ export function createDrawingTools(
     {
       name: "drawing_run_repair",
       description:
-        "运行现有审查修复闭环。A1 可能请求确认，A2 不会自动修改；每轮仍会重建并验证实体。",
+        "运行现有审查修复闭环并生成修复记录与回归对比。A1 可能请求确认，A2 不会自动修改；每轮仍会重建并验证实体。当用户说“执行”“开始”“继续”“跑一遍”“修复”“审查”“验证”等启动词时，必须调用本工具完成闭环，不要只回复文字或只改参数。",
       inputSchema: {
         type: "object",
         properties: {},

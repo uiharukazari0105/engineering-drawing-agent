@@ -122,7 +122,10 @@ export class LocalMcpToolSource implements McpToolSource {
       const result = await definition.execute(args, signal);
       const summary = definition.summarize?.(result, args) ?? "工具执行完成";
       return {
-        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        content: [
+          { type: "text", text: summary },
+          { type: "text", text: JSON.stringify(result, null, 2) },
+        ],
         structuredContent: result,
         isError: false,
         summary,
