@@ -139,10 +139,18 @@ def restore_tasks() -> int:
             "budget": (payload.get("budget") or {}).get("total", 5),
             "auto_threshold": 0.55,
             "state": payload.get("state", row.get("state", "RESTORED")),
-            "result": {k: v for k, v in payload.items() if k != "spec"},
+            "result": {
+                k: v
+                for k, v in payload.items()
+                if k not in {"spec", "before_values", "before_issues", "editor_model"}
+            },
             "editor_model": payload.get("editor_model"),
             "restored": True,
         }
+        if payload.get("before_values") is not None:
+            _TASKS[tid]["before_values"] = payload["before_values"]
+        if payload.get("before_issues") is not None:
+            _TASKS[tid]["before_issues"] = payload["before_issues"]
         restored += 1
     return restored
 
@@ -990,7 +998,17 @@ def _do_fix(tid: str, req: FixReq) -> dict[str, Any]:
     t["result"] = result
     result["spec"] = t["spec"].to_dict()
     t["state"] = result["state"]
-    save_task(tid, result, spec=t["spec"], state=result["state"], db=_DB)
+    save_task(
+        tid,
+        result,
+        spec=t["spec"],
+        state=result["state"],
+        db=_DB,
+        extra={
+            "before_values": t["before_values"],
+            "before_issues": t["before_issues"],
+        },
+    )
 
     metrics.emit("fix.completed", dimensions={"state": str(result.get("state"))})
     metrics.emit("issue.detected", len(result.get("issues") or []))
@@ -1119,15 +1137,23 @@ def compare_task(tid: str) -> dict[str, Any]:
     if t["result"] is None:
         raise HTTPException(status_code=409, detail="尚未执行修复")
 
-    before_values = t.get("before_values", {})
+    before_values = dict(t.get("before_values") or {})
+    if not before_values:
+        # 兼容旧任务/重启回灌：从修复记录里的 changes 重建“修复前”参数快照。
+        for fix in (t["result"].get("fixes") or []):
+            for change in fix.get("changes") or []:
+                if isinstance(change, dict) and change.get("param") is not None:
+                    before_values.setdefault(change["param"], change.get("old"))
     after_values = t["result"].get("final_values", {})
     changed = [
         {"param": pid, "before": before_values[pid], "after": val,
          "delta": round(val - before_values[pid], 4)}
         for pid, val in after_values.items()
-        if pid in before_values and abs(before_values[pid] - val) > 1e-9
+        if pid in before_values and isinstance(before_values[pid], (int, float))
+        and abs(before_values[pid] - val) > 1e-9
     ]
-    before_ids = {i["constraint_id"] for i in t.get("before_issues", []) if i.get("constraint_id")}
+    before_issues = t.get("before_issues") or (t["result"].get("issues") or [])
+    before_ids = {i["constraint_id"] for i in before_issues if i.get("constraint_id")}
     after_ids = {i["constraint_id"] for i in _issues_payload(t["spec"]) if i.get("constraint_id")}
 
     return {

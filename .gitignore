@@ -38,3 +38,4 @@ service-account*.json
 .DS_Store
 Thumbs.db
 Desktop.ini
+/backend/agent.db.bak-*
